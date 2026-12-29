@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: ticketrouter-ci-${{ github.ref }}
@@ -78,8 +79,8 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-  docker-build:
-    name: Docker build validation
+  docker-build-push:
+    name: Build, verify, and publish Docker image
     runs-on: ubuntu-latest
     needs:
       - backend-ci
@@ -88,8 +89,30 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Ensure models directory exists for validation build
-        run: mkdir -p models
+      - name: Download production model release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download model-v1.0.0 \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "ticketrouter-model-v1.zip" \
+            --dir release
+
+      - name: Extract and verify model artifacts
+        run: |
+          mkdir -p models
+          unzip -o release/ticketrouter-model-v1.zip -d models
+          test -f models/config.json
+          test -f models/model.pt
+          test -f models/featurizer.json
+          ls -lh models
+
+      - name: Compute lowercase GHCR image name
+        id: meta
+        run: |
+          IMAGE="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "Image: ${IMAGE}"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -100,19 +123,59 @@ jobs:
           context: .
           push: false
           load: true
-          tags: ticketrouter:ci
+          tags: |
+            ${{ steps.meta.outputs.image }}:latest
+            ${{ steps.meta.outputs.image }}:${{ github.sha }}
 
-      - name: Smoke test containerized /health endpoint
+      - name: Smoke test containerized /health and /api/predict
         run: |
-          docker run -d --name ticketrouter-ci-test -e PORT=8080 -p 8080:8080 ticketrouter:ci
+          docker run -d --name ticketrouter-ci-test -e PORT=8080 -p 8080:8080 "${{ steps.meta.outputs.image }}:${{ github.sha }}"
           trap 'docker rm -f ticketrouter-ci-test || true' EXIT
-          for i in $(seq 1 20); do
-            if curl -sf http://127.0.0.1:8080/health; then
-              echo ""
-              echo "Container health check passed."
-              exit 0
+          READY=0
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8080/health > /tmp/health.json; then
+              READY=1
+              break
             fi
             sleep 1
           done
-          docker logs ticketrouter-ci-test
-          exit 1
+          if [ "$READY" -ne 1 ]; then
+            docker logs ticketrouter-ci-test
+            exit 1
+          fi
+          cat /tmp/health.json
+          echo ""
+          python - <<'PY'
+          import json, urllib.request
+          with open("/tmp/health.json", encoding="utf-8") as f:
+              health = json.load(f)
+          assert health["status"] == "healthy", health
+          assert health["model_loaded"] is True, health
+          req = urllib.request.Request(
+              "http://127.0.0.1:8080/api/predict",
+              data=json.dumps({
+                  "subject": "Double charged invoice",
+                  "description": "I was charged twice on my monthly invoice and need a refund."
+              }).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              pred = json.loads(resp.read().decode("utf-8"))
+          print("Smoke prediction:", json.dumps(pred))
+          assert "predicted_queue" in pred and "confidence" in pred and "model_version" in pred
+          PY
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push verified Docker image to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker push "${{ steps.meta.outputs.image }}:latest"
+          docker push "${{ steps.meta.outputs.image }}:${{ github.sha }}"
