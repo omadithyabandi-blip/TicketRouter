@@ -1,0 +1,54 @@
+# Version control, CI, and DVC metadata
+.git/
+.github/
+.dvc/
+.dvcignore
+dvc.yaml
+dvc.lock
+params.yaml
+pyproject.toml
+
+# Frontend, tests, docs, and training/experiment files
+frontend/
+tests/
+docs/
+metrics/
+data/
+mlruns/
+mlartifacts/
+reports/
+runtime/
+logs/
+release/
+
+# Local notebooks, archives, manuals, and databases
+*.ipynb
+*.zip
+*.pdf
+*.md
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Secrets and local environment files
+.env
+.env.*
+
+# Python caches and virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# IDE and OS junk
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Unused model export (app/predictor.py only needs config.json, model.pt, featurizer.json)
+models/weights.npz

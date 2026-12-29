@@ -1,0 +1,46 @@
+# Render Blueprint for TicketRouter (Backend Docker Web Service + Frontend Static Site)
+# Docs: https://render.com/docs/blueprint-spec
+#
+# IMPORTANT:
+# - Never put secrets or tokens in this file.
+# - The demo backend uses SQLite on an ephemeral filesystem by default; data can be lost
+#   on restart/redeploy. Switch to a managed persistent database (e.g., PostgreSQL)
+#   before treating this deployment as production-ready.
+# - Model artifacts (config.json, model.pt, featurizer.json) are excluded from Git.
+#   See docs/DEPLOYMENT.md for supplying them via a GHCR release build or mounted disk.
+
+services:
+  - type: web
+    name: ticketrouter-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # Set this in the Render dashboard to your exact deployed frontend origin
+      # (comma-separated if multiple, e.g. https://ticketrouter-web.onrender.com)
+      - key: TICKETROUTER_CORS_ORIGINS
+        sync: false
+      - key: TICKETROUTER_MODEL_DIR
+        value: /app/models
+      - key: TICKETROUTER_DB
+        value: /app/ticketrouter.db
+
+  - type: web
+    name: ticketrouter-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeploy: true
+    envVars:
+      # Set this in the Render dashboard to your deployed backend URL
+      # (e.g. https://ticketrouter-api.onrender.com — no trailing slash)
+      - key: VITE_API_BASE_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

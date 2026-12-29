@@ -1,0 +1,48 @@
+# Local reference manual and setup archive (keep locally, do not push to GitHub)
+TicketRouter_FDE_MLOps_Step_by_Step_Lab_Manual-1.pdf
+TicketRouter_Project_Setup.zip
+
+# MLOps / experiment / generated artifacts
+mlruns/
+mlartifacts/
+mlflow.db
+logs/
+reports/
+build/
+data/prepared/
+/models/
+runtime/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local databases and logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Frontend dependencies, builds, and local env
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Temporary / IDE / OS files
+.DS_Store
+Thumbs.db
+.ipynb_checkpoints/
+.vscode/
+.idea/
